@@ -1,178 +1,101 @@
 # nixcloud.monitoring
 
-![nixcloud.TLS](logo/nixcloud.monitoring.png)
+![nixcloud.monitoring](logo/nixcloud.monitoring.png)
 
-This [nixpkgs](https://github.com/NixOS/nixpkgs) extension, called [nixcloud.monitoring](https://github.com/nixcloud/nixcloud.monitoring), lets you easily monitor your cloud servers' activities by active or passive monitoring which is displayed at status.nixcloud.io online.
+A NixOS module that registers this host's monitoring rules with an
+[obserkat](https://github.com/nixcloud/nixcloud.monitoring-obserkat) server (status.nixcloud.io)
+and pushes results of passive checks. The status page shows them live.
 
-We will extend `nixcloud-webservices` using `nixcloud.monitoring` soon and then services like `nixcloud.email` or `nixcloud.webservices` will get monitoring targets which will deploy once the services are configured automatically.
+* **active** checks run on the server against your host: HTTP, TLS certificates, SSH, ping,
+  SMTP, DNS, hydra jobsets
+* **passive** checks run on your host and push their result; useful for backups or anything
+  behind NAT or a firewall. The server turns a passive rule CRITICAL when no result arrived in time.
 
-Demo at: https://status.nixcloud.io/nixcloud
-
-Active checks are listed here:
-
-https://github.com/nixcloud/nixcloud.monitoring/blob/master/client_active_targets.nix 
-
-And implemented here:
-
-https://github.com/nixcloud/nixcloud.monitoring/tree/master/active
-
-# BETA program
-
-As we major `nixcloud.monitoring` we invite you to use it and send feedback to us. All you need to do is this:
-
-0. add nixcloud.monitoring to your configuration.nix
-
-        cd /etc/nixos
-        git clone http://github.com/nixcloud/nixcloud.monitoring
-
-        vim configuration.nix and add the code below into the imports line:
-
-        imports =
-        [
-          ./hardware-configuration.nix
-          ./nixcloud.monitoring/nixcloud.monitoring.nix
-        ];
-
-1. at https://auth.nixcloud.io, register a new user, say it is called qknight
-2. visit https://monitoring.nixcloud.io and login using OAuth2 from auth.nixcloud.io, just click 'login'
-3. generate an apiKey for your user at https://status.nixcloud.io/api-keys
-4. finally configure nixcloud.monitoring
-
-        nixcloud.monitoring = {
-          enable = true;
-          apiKey = "4d3c5jdl-3kv6-6c92-43c2-bddcd6949e41";
-        };
-
-5. add targets, active or passive ones, see example below ...
-6. `nixos-rebuild switch` will take your configuration into service
-7. visit https://status.nixcloud.io/qknight and see the targets appearing
-
-At the moment this service is for free but if we detect abuse or cost intensive usage we will inform you and either charge you for it or if you don't want that we cancel your account. We want to create a useful service here ;-)
-
-## Pitfalls
-
-* sometimes the ember.js based webpage gets disconnected and needs a manual reload
-* sometimes the deployment for the monitoring gets stuck and some monitoring targets have to be removed using the webinterface until the deployment works again (this happens when the check_dns implementation changed and the client has a different implementation than the server. we work on an automation here)
-* sometimes `nixcloud.monitoring` must be updated on your client, because it must be in sync with the server implementation
-
-We work on all these things and our final goal is merge `nixcloud.monitoring` into `nixcloud-webservices`.
-
-# Using nixcloud.monitoring
-
-An active exampel would be:
+## Setup
 
 ```nix
-nixcloud.monitoring = {
-  enable = true;
-  apiKey = "4d3c5jdl-3kv6-6c92-43c2-bddcd6949e41";
-  targets = {
-    active = {
+{
+  imports = [ ./nixcloud.monitoring/nixcloud.monitoring.nix ];
+
+  nixcloud.monitoring = {
+    enable = true;
+    # apiHost = "https://status.nixcloud.io";       # the default
+    apiKeyFile = "/run/secrets/monitoring-api-key"; # read at runtime, never copied to the nix store
+    # hostName = config.networking.fqdnOrHostName;   # the default
+
+    targets.active = {
       check_ssl_cert = [
-        {
-          host = "example.org";
-        }
-        {
-          host = "nixcloud.io";
-        }
-        {
-          host = "fractalide.com";
-        }
+        { host = "example.org"; warningDays = 21; }
       ];
       check_http = [
-        {
-          host = "nixcloud.io";
-          url = "/main/en";
-          contains = "individual";
-        }
-        {
-          host = "kotalla.de";
-          contains = "Aktuelles";
-        }
+        { host = "nixcloud.io"; url = "/main/en"; contains = "individual"; }
+        { name = "kotalla.de"; host = "kotalla.de"; contains = "Aktuelles"; ipv6 = false; }
       ];
     };
-    # the passive implementation is _very_ BETA at the moment, please use with caution
-    # we will update the implementation and documentation soon
-    passive = [
+
+    targets.passive = [
+      # results pushed by hand or by other scripts
+      { name = "backup"; timeoutMinutes = 26 * 60; }
+      # results of a script that runs every `interval`
       {
-        host = "mail.lastlog.de";
-        name = "sometest";
-        # script = "some bash code"; # this declarative passive interface not tested well, don't use script for the time being
-        timers = {
-          check = 600;
-          timeout = 660;
-        };
+        name = "root filesystem";
+        interval = "15min";
+        timeoutMinutes = 60;
+        script = ''
+          p=$(df --output=pcent / | tail -n 1 | tr -d ' %')
+          echo "root at $p%|root=$p%"
+          [ "$p" -lt 90 ]
+        '';
       }
     ];
   };
-};
+}
 ```
 
-## List rules timers
+`nixos-rebuild switch` registers the complete rule set of the host
+(`nixcloud-monitoring-register.service`); rules you remove from the configuration disappear from the
+server right away. The rules are refreshed daily (`nixcloud-monitoring-refresh.timer`); the server
+forgets rules that were not refreshed for a week.
 
-Using a systemd timer the target rule is pused periodically
+## Active checks
 
-```
-systemctl list-timers --all
-NEXT                          LEFT     LAST                          PASSED        UNIT                               ACTIVATES
-Fri 2018-09-14 04:18:26 CEST  16h left Wed 2018-09-12 16:15:31 CEST  19h ago       systemd-tmpfiles-clean.timer       systemd-tmpfiles-clean.service
-Fri 2018-09-14 05:31:08 CEST  17h left Wed 2018-09-12 17:28:09 CEST  18h ago       example.org-HTTP.timer            nixcloud.monitoring-active-example.org-HTTP.service
-```
+Every active target takes `host`, `tags` and an optional `name` (unique per host, shown on the status
+page). Checks marked *IPv4/IPv6* have `ipv4`/`ipv6` options (both `true` by default); with both
+enabled the rule is registered twice, with " (IPv4)" and " (IPv6)" appended to the name.
+Parameters left unset use the server's defaults.
 
-This needs to be done frequently so the target(s) don't get garbage collected. This means that a service like a webserver brings its own monitoring targets and whenever that service is put to rest the user will get a load of error emails but after a few days the errors/warnings stop. In the between time the user can either fix the service or remove the monitoring rules from the monitoring manually using the webinterface at status.nixcloud.io/qknight
+| option | IPv4/IPv6 | parameters |
+|---|---|---|
+| `check_http` | yes | `port`, `url`, `contains` |
+| `check_ssl_cert` | | `port`, `warningDays`, `timeout` |
+| `check_ssh` | yes | `port`, `remoteVersion`, `timeout` |
+| `check_ping` | yes | `warning`, `critical` (`"<rta ms>,<loss>%"`), `timeout` |
+| `check_smtp` | yes | `port`, `certificate` (minimum days), `starttls`, `timeout` |
+| `check_dns` | | `server`, `expectedAddress`, `expectAuthority`, `timeout` |
+| `check_hydra` | | `project`, `jobset` |
 
-# Usage
+The server validates the parameters (see `checks/` in obserkat) and answers with an error such as
+`HTTP (IPv4): http: port must be an integer in 1..65535`; `journalctl -u nixcloud-monitoring-register`
+shows it.
 
-## Declarative
+## Passive checks
 
-There are two ways in using `nixcloud.monitoring`:
+A passive target has `name`, `tags`, `timeoutMinutes` (default 180) and optionally `script` and
+`interval` (default `60min`). The script's exit code is the state (0 OK, 1 WARNING, 2 CRITICAL,
+3 UNKNOWN); the first line of its output is `<output>|<perfdata>`.
 
-* active monitoring
+Results can also be pushed imperatively (as root, the command reads `apiKeyFile`):
 
-    Mainly used to check if a service is running from an outside your infrastructure. Meaning, the service checks are performed from a host called 'status.nixcloud.io' using IPv4/IPv6.
+    nixcloud-monitoring-result backup 0 "nightly backup finished" "size=12GB"
 
-* passive monitoring
+## Protocol
 
-    Using passive monitoring you can upload the test results from within your own infrastructure. Security wise you don't have to make your infrastructure accessible from
-    the outside to query test results or run tests.
+Both calls send `Authorization: ApiKey <key>`.
 
-In either case `nixcloud.monitoring` on your host will generate the required targets:
-
-* Periodically register the monitoring target(s) at status.nixcloud.io
-* Active: status.nixcloud.io will query your target and report the result(s) to the monitoring
-* Passive: your host will also periodically upload passive results
-
-Using this technique it is very easy to monitor aspects of your platform using Nix.
-
-## Imperative
-
-If you want to update a passive status 'manually' you can do this also since for each passive target we also create a script. 
-
-Using passive monitoring you can update the status using a generated command line tool:
-
-    nixcloud.monitoring-passive-result-mail.lastlog.de-sometest "快乐" "" 0
-
-This will set the status message to 快乐, meaning 'happy' with the exit code 0, meaning 'OK'.
-
-# Automatic monitoring
-
-WARNING: Since this is an open BETA none of the below two might be implemented, contact us if you need that.
-
-For services in `nixcloud-webservices` as `nixcloud.webservices` or `nixcloud.email` we generate default monitoring targets automatically. 
-If some of the default monitoring implementations generate errors you can deactivate all the rules and provide your own implementation instead.
-
-Disable the defualt monitoring targets using:
-
-    nixcloud.webservices.mediawiki.<identifier>.monitoring = false;
-
-Disable default monitoring for `nixcloud.email`:
-
-    nixcloud.email.monitoring = false;
-
-WARNING: Since this is an open BETA none of the above two might be implemented, contact us if you need that.
-
-# Notifications
-
-Notifications of status changes are sent via email.
+* `PUT /api/v1/hosts/<host>/rules` with `{"rules": [...]}`, every rule either
+  `{"kind": "active", "name", "tags", "check": {"type", "version", "params"}}` or
+  `{"kind": "passive", "name", "tags", "timeout_minutes"}`
+* `POST /api/v1/results` with `{"host", "name", "state", "output", "perfdata"}`
 
 ## Privacy
 
@@ -188,8 +111,6 @@ The license can be found in [LICENSE](LICENSE).
 For inquiries, please contact:
 
 * nixcloud GmbH <info@nixcloud.io>
-
-We are eager to help you getting into nixcloud.monitoring!
 
 # Thanks
 
