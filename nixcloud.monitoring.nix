@@ -1,5 +1,5 @@
 # nixcloud.monitoring: registers this host's monitoring rules with an obserkat server
-# (`PUT /api/v1/hosts/<host>/rules` on every `nixos-rebuild switch` and daily) and pushes results
+# (`PUT /api/v1/hosts/<host>/rules` on every `nixos-rebuild switch` and every 6 hours) and pushes results
 # of passive rules (`POST /api/v1/results`).
 { config, lib, pkgs, ... }:
 let
@@ -152,6 +152,17 @@ let
       -X POST --data "$json" ${lib.escapeShellArg "${cfg.apiHost}/api/v1/results"}
   '';
 
+  # nixcloud-monitoring-deregister: removes this host and all its rules from the server, for
+  # decommissioning. Not run on shutdown; a reboot must not drop the rules.
+  deregisterCommand = pkgs.writeShellScriptBin "nixcloud-monitoring-deregister" ''
+    set -euo pipefail
+    export PATH=${lib.makeBinPath [ pkgs.curl pkgs.coreutils ]}
+    ${curlWithKey} \
+      -X DELETE ${lib.escapeShellArg "${cfg.apiHost}/api/v1/hosts/${cfg.hostName}"}
+    echo
+    echo "removed ${cfg.hostName}; it registers again on the next boot, switch or refresh unless nixcloud.monitoring is disabled"
+  '';
+
   # runs `script`; its exit code (0-3) is the state, the first output line "<output>|<perfdata>"
   passiveRunner = p: pkgs.writeShellScript "nixcloud-monitoring-passive" ''
     export PATH=${lib.makeBinPath [ pkgs.coreutils resultCommand ]}:$PATH
@@ -247,7 +258,7 @@ in
         }
       ];
 
-    environment.systemPackages = [ resultCommand ];
+    environment.systemPackages = [ resultCommand deregisterCommand ];
 
     # runs on boot and whenever the rule set changes (nixos-rebuild switch)
     systemd.services.nixcloud-monitoring-register = {
@@ -261,7 +272,7 @@ in
         ExecStart = register;
       };
     };
-    # re-register daily, the server forgets rules that are not refreshed
+    # re-register every 6 hours: the server marks hosts stale after a day and forgets their rules after two
     systemd.services.nixcloud-monitoring-refresh = {
       description = "refresh monitoring rules at ${cfg.apiHost}";
       serviceConfig = {
@@ -272,9 +283,9 @@ in
     systemd.timers.nixcloud-monitoring-refresh = {
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        OnActiveSec = "1d";
-        OnUnitActiveSec = "1d";
-        RandomizedDelaySec = "1h";
+        OnActiveSec = "6h";
+        OnUnitActiveSec = "6h";
+        RandomizedDelaySec = "15min";
       };
     };
 

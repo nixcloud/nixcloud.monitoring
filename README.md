@@ -54,8 +54,16 @@ and pushes results of passive checks. The status page shows them live.
 
 `nixos-rebuild switch` registers the complete rule set of the host
 (`nixcloud-monitoring-register.service`); rules you remove from the configuration disappear from the
-server right away. The rules are refreshed daily (`nixcloud-monitoring-refresh.timer`); the server
-forgets rules that were not refreshed for a week.
+server right away. The rules are refreshed every 6 hours (`nixcloud-monitoring-refresh.timer`); the
+status page marks a host that did not refresh for a day as *stale*, and the server forgets its rules
+after two days.
+
+### Decommissioning a host
+
+Run `nixcloud-monitoring-deregister` (as root) before you shut a host down for good; it removes the
+host and all its rules from the server. A host that is already gone can be removed on the status
+page: unlock *admin* with the API key, open a service and use *forget host* (or *remove rule* for a
+single rule). A host that still runs registers its rules again with its next refresh.
 
 ## Active checks
 
