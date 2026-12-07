@@ -7,7 +7,7 @@ A NixOS module that registers this host's monitoring rules with an
 and pushes results of passive checks. The status page shows them live.
 
 * **active** checks run on the server against your host: HTTP, TLS certificates, SSH, ping,
-  SMTP, DNS, hydra jobsets
+  SMTP, DNS
 * **passive** checks run on your host and push their result; useful for backups or anything
   behind NAT or a firewall. The server turns a passive rule CRITICAL when no result arrived in time.
 
@@ -72,7 +72,6 @@ Parameters left unset use the server's defaults.
 | `check_ping` | yes | `warning`, `critical` (`"<rta ms>,<loss>%"`), `timeout` |
 | `check_smtp` | yes | `port`, `certificate` (minimum days), `starttls`, `timeout` |
 | `check_dns` | | `server`, `expectedAddress`, `expectAuthority`, `timeout` |
-| `check_hydra` | | `project`, `jobset` |
 
 The server validates the parameters (see `checks/` in obserkat) and answers with an error such as
 `HTTP (IPv4): http: port must be an integer in 1..65535`; `journalctl -u nixcloud-monitoring-register`

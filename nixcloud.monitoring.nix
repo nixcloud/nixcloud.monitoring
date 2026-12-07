@@ -60,22 +60,15 @@ let
         timeout = types.ints.positive;
       };
     };
-    check_hydra = {
-      type = "hydra"; version = 1; ipv = false; name = null; # "<project>_<jobset>"
-      params = {
-        project = types.str;
-        jobset = types.str;
-      };
-    };
   };
 
   activeTarget = key: chk: types.submodule {
     options = {
       name = mkOption {
-        type = types.nullOr types.str;
-        default = null;
+        type = types.str;
+        default = chk.name;
         description = ''
-          Name shown on the status page, unique per host. Defaults to "${if chk.name == null then "<project>_<jobset>" else chk.name}";
+          Name shown on the status page, unique per host;
           " (IPv4)"/" (IPv6)" is appended when both IP versions are checked.
         '';
       };
@@ -104,10 +97,7 @@ let
 
   activeRule = chk: t:
     let
-      name =
-        if t.name != null then t.name
-        else if chk.name != null then chk.name
-        else "${t.project}_${t.jobset}";
+      inherit (t) name;
       params = { inherit (t) host; } // lib.filterAttrs (_: v: v != null) (lib.getAttrs (lib.attrNames chk.params) t);
       versions = if chk.ipv then lib.optional t.ipv4 4 ++ lib.optional t.ipv6 6 else [ null ];
       rule = ipv: {
