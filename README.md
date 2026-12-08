@@ -95,7 +95,7 @@ The server records when each host registered last. After 24 hours without a regi
 page marks the host *stale* (`staleAfterHours` on the server); after 2 days the server deletes the
 host and all its rules (`ruleTtlDays`).
 
-A failed registration (server unreachable, invalid parameters) is retried 10 times and then shows up
+A failed registration (server unreachable, invalid parameters) is retried 20 times and then shows up
 in the journal of the unit; the rules on the server stay as they were.
 
 ### Removing a host for good

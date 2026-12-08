@@ -125,7 +125,7 @@ let
   curlWithKey = ''
     key=$(tr -d '\n' < ${lib.escapeShellArg cfg.apiKeyFile})
     printf 'header = "Authorization: ApiKey %s"\n' "$key" | curl --config - \
-      --silent --show-error --fail-with-body --retry 10 --retry-all-errors --retry-delay 3 --max-time 30 \
+      --silent --show-error --fail-with-body --retry 20 --retry-all-errors --retry-delay 3 --max-time 30 \
       -H "Content-Type: application/json"'';
 
   register = pkgs.writeShellScript "nixcloud-monitoring-register" ''
@@ -300,7 +300,8 @@ in
     systemd.services = lib.listToAttrs (map (p: lib.nameValuePair (unitName p) {
       description = "nixcloud.monitoring passive check ${p.name}";
       wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
+      # a rule added by the same switch must reach the server first
+      after = [ "network-online.target" "nixcloud-monitoring-register.service" ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = passiveRunner p;
