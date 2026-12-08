@@ -194,6 +194,13 @@ in
       example = "/run/secrets/nixcloud-monitoring-api-key";
       description = "File with the API key; it is read at runtime and never copied to the nix store.";
     };
+    rules = mkOption {
+      type = types.listOf types.attrs;
+      readOnly = true;
+      default = rules;
+      defaultText = lib.literalMD "the rules generated from `targets`";
+      description = "The rule set registered with the server (`PUT /api/v1/hosts/<hostName>/rules`).";
+    };
     hostName = mkOption {
       type = types.str;
       default = config.networking.fqdnOrHostName;

@@ -13,10 +13,28 @@ and pushes results of passive checks. The status page shows them live.
 
 ## Setup
 
+With flakes:
+
 ```nix
 {
-  imports = [ ./nixcloud.monitoring/nixcloud.monitoring.nix ];
+  inputs.nixcloud-monitoring.url = "github:nixcloud/nixcloud.monitoring";
+  inputs.nixcloud-monitoring.inputs.nixpkgs.follows = "nixpkgs";
 
+  outputs = { nixpkgs, nixcloud-monitoring, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [ nixcloud-monitoring.nixosModules.default ./configuration.nix ];
+    };
+  };
+}
+```
+
+Without flakes, import the module file directly:
+`imports = [ ./nixcloud.monitoring/nixcloud.monitoring.nix ];`
+
+The configuration, e.g. in `configuration.nix`:
+
+```nix
+{
   nixcloud.monitoring = {
     enable = true;
     # apiHost = "https://status.nixcloud.io";       # the default
@@ -52,18 +70,50 @@ and pushes results of passive checks. The status page shows them live.
 }
 ```
 
-`nixos-rebuild switch` registers the complete rule set of the host
-(`nixcloud-monitoring-register.service`); rules you remove from the configuration disappear from the
-server right away. The rules are refreshed every 6 hours (`nixcloud-monitoring-refresh.timer`); the
-status page marks a host that did not refresh for a day as *stale*, and the server forgets its rules
-after two days.
+## How rules are registered and maintained
 
-### Decommissioning a host
+Rules are not pushed one by one. The module renders the complete rule set of the host into one JSON
+document in the nix store and `PUT`s it to `/api/v1/hosts/<hostName>/rules`. The server replaces
+everything it knows about that host with it: new rules are added, changed rules updated, rules
+missing from the document removed. Every active rule becomes a nagios check; nagios restarts when
+its configuration changed.
 
-Run `nixcloud-monitoring-deregister` (as root) before you shut a host down for good; it removes the
-host and all its rules from the server. A host that is already gone can be removed on the status
-page: unlock *admin* with the API key, open a service and use *forget host* (or *remove rule* for a
-single rule). A host that still runs registers its rules again with its next refresh.
+Two units register the rule set:
+
+* `nixcloud-monitoring-register.service` runs at boot and on every `nixos-rebuild switch` that
+  changes the rule set, so a rule you remove from the configuration disappears from the server
+  right away.
+* `nixcloud-monitoring-refresh.timer` registers the same rule set again every 6 hours (randomised by
+  up to 15 minutes). This tells the server that the host is still alive.
+
+Passive rules with a `script` get a timer each, `nixcloud-monitoring-passive-<name>.timer`.
+
+    systemctl list-timers 'nixcloud-monitoring-*'
+    journalctl -u nixcloud-monitoring-register -u nixcloud-monitoring-refresh
+
+The server records when each host registered last. After 24 hours without a registration the status
+page marks the host *stale* (`staleAfterHours` on the server); after 2 days the server deletes the
+host and all its rules (`ruleTtlDays`).
+
+A failed registration (server unreachable, invalid parameters) is retried 10 times and then shows up
+in the journal of the unit; the rules on the server stay as they were.
+
+### Removing a host for good
+
+Rules are garbage collected automatically: a host that is shut down permanently stops refreshing,
+turns *stale* after a day and disappears with all its rules after two days. To remove it right away:
+
+* **before shutting it down**: run `nixcloud-monitoring-deregister` as root. It deletes the host and
+  all its rules on the server. It is deliberately not run on shutdown, so a reboot keeps the rules.
+* **when it is already gone**: unlock *admin* on the status page with the API key (it is kept in the
+  browser only), open one of the host's services and use *forget host*, or *remove rule* for a
+  single rule. The same with curl:
+
+      curl -X DELETE -H "Authorization: ApiKey $(cat /run/secrets/monitoring-api-key)" \
+        https://status.nixcloud.io/api/v1/hosts/<host>
+
+Setting `nixcloud.monitoring.enable = false` does not deregister the host; its rules expire after two
+days. A removed host that still runs registers again with its next refresh, boot or switch.
 
 ## Active checks
 
@@ -95,14 +145,23 @@ Results can also be pushed imperatively (as root, the command reads `apiKeyFile`
 
     nixcloud-monitoring-result backup 0 "nightly backup finished" "size=12GB"
 
+## Development
+
+The generated rule set is the read-only option `nixcloud.monitoring.rules`:
+
+    nix eval .#nixosConfigurations.myhost.config.nixcloud.monitoring.rules --json
+
+`nix flake check` evaluates the module with an example configuration (`tests/eval.nix`).
+
 ## Protocol
 
-Both calls send `Authorization: ApiKey <key>`.
+All calls send `Authorization: ApiKey <key>`.
 
 * `PUT /api/v1/hosts/<host>/rules` with `{"rules": [...]}`, every rule either
   `{"kind": "active", "name", "tags", "check": {"type", "version", "params"}}` or
   `{"kind": "passive", "name", "tags", "timeout_minutes"}`
 * `POST /api/v1/results` with `{"host", "name", "state", "output", "perfdata"}`
+* `DELETE /api/v1/hosts/<host>` removes a host and all its rules
 
 ## Privacy
 
@@ -117,7 +176,7 @@ The license can be found in [LICENSE](LICENSE).
 
 For inquiries, please contact:
 
-* nixcloud GmbH <info@nixcloud.io>
+* info@nixcloud.io
 
 # Thanks
 
