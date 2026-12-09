@@ -2,8 +2,8 @@
 
 ![nixcloud.monitoring](logo/nixcloud.monitoring.png)
 
-A NixOS module that registers this host's monitoring rules with an
-[obserkat](https://github.com/nixcloud/nixcloud.monitoring-obserkat) server (status.nixcloud.io)
+A NixOS module that registers this host's monitoring rules with
+[https://status.nixcloud.io](https://status.nixcloud.io)
 and pushes results of passive checks. The status page shows them live.
 
 * **active** checks run on the server against your host: HTTP, TLS certificates, SSH, ping,
