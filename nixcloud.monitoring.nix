@@ -65,12 +65,19 @@ let
   activeTarget = key: chk: types.submodule {
     options = {
       name = mkOption {
-        type = types.str;
-        default = chk.name;
+        type = types.nullOr types.str;
+        default = null;
+        example = "shop";
         description = ''
-          Name shown on the status page, unique per host;
+          The rule's key, unique per host; the rule keeps its history as long as the key stays.
+          null derives it from the target, e.g. "${chk.name} example.com".
           " (IPv4)"/" (IPv6)" is appended when both IP versions are checked.
         '';
+      };
+      label = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Shown on the status page; null shows the name. Changing it keeps the history.";
       };
       host = mkOption {
         type = types.str;
@@ -95,14 +102,23 @@ let
     (key: targets: lib.concatMap (activeRule checks.${key}) targets)
     cfg.targets.active);
 
+  # "HTTP example.com:8080/shop": what is checked, so several checks of one type on a host differ
+  targetName = chk: t:
+    "${chk.name} ${t.host}"
+    + lib.optionalString ((t.port or null) != null) ":${toString t.port}"
+    + lib.optionalString ((t.url or null) != null) (if lib.hasPrefix "/" t.url then t.url else "/${t.url}");
+
   activeRule = chk: t:
     let
-      inherit (t) name;
+      name = if t.name != null then t.name else targetName chk t;
+      label = if t.label != null then t.label else name;
       params = { inherit (t) host; } // lib.filterAttrs (_: v: v != null) (lib.getAttrs (lib.attrNames chk.params) t);
       versions = if chk.ipv then lib.optional t.ipv4 4 ++ lib.optional t.ipv6 6 else [ null ];
+      suffix = ipv: lib.optionalString (lib.length versions > 1) " (IPv${toString ipv})";
       rule = ipv: {
         kind = "active";
-        name = if lib.length versions > 1 then "${name} (IPv${toString ipv})" else name;
+        name = name + suffix ipv;
+        label = label + suffix ipv;
         inherit (t) tags;
         check = {
           inherit (chk) type version;
@@ -112,11 +128,68 @@ let
     in
     map rule versions;
 
+  passive = lib.attrValues cfg.targets.passive;
   passiveRules = map (p: {
     kind = "passive";
-    inherit (p) name tags;
+    inherit (p) name label tags;
     timeout_minutes = p.timeoutMinutes;
-  }) cfg.targets.passive;
+  }) passive;
+
+  # passive keys are command line arguments and unit names
+  validPassiveName = n: builtins.match "[A-Za-z0-9][A-Za-z0-9._-]{0,63}" n != null;
+
+  passiveTarget = types.submodule ({ name, ... }: {
+    options = {
+      name = mkOption {
+        type = types.str;
+        default = name;
+        readOnly = true;
+        description = "The attribute name: the rule's key, for `nixcloud-monitoring-result <name> …`.";
+      };
+      label = mkOption {
+        type = types.str;
+        default = name;
+        defaultText = lib.literalMD "the attribute name";
+        description = "Shown on the status page. Changing it keeps the history.";
+      };
+      tags = mkOption { type = types.listOf types.str; default = [ ]; };
+      timeoutMinutes = mkOption {
+        type = types.ints.positive;
+        default = 180;
+        description = "CRITICAL when no result arrived for this long.";
+      };
+      script = mkOption {
+        type = types.lines;
+        default = "";
+        example = ''
+          df --output=pcent / | tail -n 1 | tr -d ' %' | { read p; echo "root at $p%|root=$p%"; [ "$p" -lt 90 ]; }
+        '';
+        description = ''
+          Shell script run every `interval`: its exit code is the state (0 OK, 1 WARNING,
+          2 CRITICAL, 3 UNKNOWN), the first line of its output `<output>|<perfdata>`.
+          Without a script, push results with `nixcloud-monitoring-result`.
+        '';
+      };
+      interval = mkOption {
+        type = types.str;
+        default = "60min";
+        description = "How often `script` runs (systemd time span).";
+      };
+    };
+  });
+
+  # targets.passive used to be a list
+  passiveListError = list:
+    let
+      key = n: lib.concatMapStrings (c: if builtins.match "[A-Za-z0-9._-]" c != null then c else "-") (lib.stringToCharacters n);
+      entry = p: let n = p.name or "<name>"; in
+        if validPassiveName n then "${n} = { … };" else "${key n} = { label = ${builtins.toJSON n}; … };";
+    in
+    throw ''
+      nixcloud.monitoring.targets.passive is an attribute set now, the attribute name is the rule's name:
+        targets.passive = {
+          ${lib.concatMapStringsSep "\n    " entry list}
+        };'';
 
   rules = activeRules ++ passiveRules;
   rulesJson = pkgs.writeText "nixcloud-monitoring-rules.json" (builtins.toJSON { inherit rules; });
@@ -178,8 +251,8 @@ let
     exec nixcloud-monitoring-result ${lib.escapeShellArg p.name} "$rc" "''${output:-no output}" "$perfdata"
   '';
 
-  unitName = p: "nixcloud-monitoring-passive-${lib.strings.sanitizeDerivationName p.name}";
-  scripted = lib.filter (p: p.script != "") cfg.targets.passive;
+  unitName = p: "nixcloud-monitoring-passive-${p.name}";
+  scripted = lib.filter (p: p.script != "") passive;
 in
 {
   options.nixcloud.monitoring = {
@@ -214,39 +287,15 @@ in
         description = "${chk.type} checks the server runs against `host`.";
       }) checks;
       passive = mkOption {
-        default = [ ];
+        default = { };
+        example = lib.literalExpression ''{ backup = { label = "nightly backup"; timeoutMinutes = 26 * 60; }; }'';
         description = ''
-          Results this host pushes itself, e.g. backups. The server turns a rule CRITICAL when no result
-          arrived within `timeoutMinutes`. Push results with `script` or with
+          Results this host pushes itself, e.g. backups, by attribute name ([A-Za-z0-9._-]).
+          The server turns a rule CRITICAL when no result arrived within `timeoutMinutes`.
+          Push results with `script` or with
           `nixcloud-monitoring-result <name> <state 0-3> <output> [perfdata]` (as root).
         '';
-        type = types.listOf (types.submodule {
-          options = {
-            name = mkOption { type = types.str; };
-            tags = mkOption { type = types.listOf types.str; default = [ ]; };
-            timeoutMinutes = mkOption {
-              type = types.ints.positive;
-              default = 180;
-              description = "CRITICAL when no result arrived for this long.";
-            };
-            script = mkOption {
-              type = types.lines;
-              default = "";
-              example = ''
-                df --output=pcent / | tail -n 1 | tr -d ' %' | { read p; echo "root at $p%|root=$p%"; [ "$p" -lt 90 ]; }
-              '';
-              description = ''
-                Shell script run every `interval`: its exit code is the state (0 OK, 1 WARNING,
-                2 CRITICAL, 3 UNKNOWN), the first line of its output `<output>|<perfdata>`.
-              '';
-            };
-            interval = mkOption {
-              type = types.str;
-              default = "60min";
-              description = "How often `script` runs (systemd time span).";
-            };
-          };
-        });
+        type = types.coercedTo (types.listOf types.attrs) passiveListError (types.attrsOf passiveTarget);
       };
     };
   };
@@ -257,7 +306,13 @@ in
       [
         {
           assertion = lib.length names == lib.length (lib.unique names);
-          message = "nixcloud.monitoring: rule names must be unique per host: ${lib.concatStringsSep ", " names}";
+          message = "nixcloud.monitoring: rule names must be unique per host, set `name` on one of: "
+            + lib.concatStringsSep ", " (lib.unique (lib.filter (n: lib.count (m: m == n) names > 1) names));
+        }
+        {
+          assertion = lib.all validPassiveName (lib.attrNames cfg.targets.passive);
+          message = "nixcloud.monitoring: passive target names may only contain A-Z a-z 0-9 . _ - (max 64): "
+            + lib.concatStringsSep ", " (lib.filter (n: !validPassiveName n) (lib.attrNames cfg.targets.passive));
         }
         {
           assertion = lib.all (lib.flip lib.hasAttr checks) (lib.attrNames cfg.targets.active);

@@ -51,12 +51,12 @@ The configuration, e.g. in `configuration.nix`:
       ];
     };
 
-    targets.passive = [
-      # results pushed by hand or by other scripts
-      { name = "backup"; timeoutMinutes = 26 * 60; }
+    targets.passive = {
+      # results pushed by hand or by other scripts: nixcloud-monitoring-result backup 0 "done"
+      backup = { label = "nightly backup"; timeoutMinutes = 26 * 60; };
       # results of a script that runs every `interval`
-      {
-        name = "root filesystem";
+      root-fs = {
+        label = "root filesystem";
         interval = "15min";
         timeoutMinutes = 60;
         script = ''
@@ -64,8 +64,8 @@ The configuration, e.g. in `configuration.nix`:
           echo "root at $p%|root=$p%"
           [ "$p" -lt 90 ]
         '';
-      }
-    ];
+      };
+    };
   };
 }
 ```
@@ -87,6 +87,18 @@ Two units register the rule set:
   up to 15 minutes). This tells the server that the host is still alive.
 
 Passive rules with a `script` get a timer each, `nixcloud-monitoring-passive-<name>.timer`.
+
+### Names and labels
+
+Every rule has a **name**, its key, and a **label**, what the status page shows (the name unless
+set). A rule is identified by the host it is registered from and its name, so the same name on
+different hosts gives different rules. A rule keeps its state history as long as its name stays;
+changing a label keeps it, changing a name starts a new rule.
+
+* passive targets: the attribute name, e.g. `backup` in `targets.passive.backup`; letters, digits,
+  `.`, `_` and `-`. It is what `nixcloud-monitoring-result` takes.
+* active targets: `name`, or derived from what is checked when unset: `HTTP nixcloud.io/main/en`,
+  `SSL example.org`, `SSH example.org:2222`. Two checks of the same target need a `name` on one of them.
 
     systemctl list-timers 'nixcloud-monitoring-*'
     journalctl -u nixcloud-monitoring-register -u nixcloud-monitoring-refresh
@@ -117,9 +129,9 @@ days. A removed host that still runs registers again with its next refresh, boot
 
 ## Active checks
 
-Every active target takes `host`, `tags` and an optional `name` (unique per host, shown on the status
-page). Checks marked *IPv4/IPv6* have `ipv4`/`ipv6` options (both `true` by default); with both
-enabled the rule is registered twice, with " (IPv4)" and " (IPv6)" appended to the name.
+Every active target takes `host`, `tags` and optionally `name` and `label` (see [Names and labels](#names-and-labels)).
+Checks marked *IPv4/IPv6* have `ipv4`/`ipv6` options (both `true` by default); with both
+enabled the rule is registered twice, with " (IPv4)" and " (IPv6)" appended to name and label.
 Parameters left unset use the server's defaults.
 
 | option | IPv4/IPv6 | parameters |
@@ -137,7 +149,7 @@ shows it.
 
 ## Passive checks
 
-A passive target has `name`, `tags`, `timeoutMinutes` (default 180) and optionally `script` and
+A passive target has `label`, `tags`, `timeoutMinutes` (default 180) and optionally `script` and
 `interval` (default `60min`). The script's exit code is the state (0 OK, 1 WARNING, 2 CRITICAL,
 3 UNKNOWN); the first line of its output is `<output>|<perfdata>`.
 
@@ -158,8 +170,8 @@ The generated rule set is the read-only option `nixcloud.monitoring.rules`:
 All calls send `Authorization: ApiKey <key>`.
 
 * `PUT /api/v1/hosts/<host>/rules` with `{"rules": [...]}`, every rule either
-  `{"kind": "active", "name", "tags", "check": {"type", "version", "params"}}` or
-  `{"kind": "passive", "name", "tags", "timeout_minutes"}`
+  `{"kind": "active", "name", "label", "tags", "check": {"type", "version", "params"}}` or
+  `{"kind": "passive", "name", "label", "tags", "timeout_minutes"}`; `label` is optional
 * `POST /api/v1/results` with `{"host", "name", "state", "output", "perfdata"}`
 * `DELETE /api/v1/hosts/<host>` removes a host and all its rules
 
