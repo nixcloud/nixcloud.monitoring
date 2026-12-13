@@ -13,9 +13,11 @@ let
     check_http = {
       type = "http"; version = 3; ipv = true; name = "HTTP";
       params = {
+        https = types.bool;
         port = types.port;
         url = types.str;
         contains = types.str;
+        redirectTo = types.str;
       };
     };
     check_ssl_cert = {
@@ -104,9 +106,10 @@ let
 
   # "HTTP example.com:8080/shop": what is checked, so several checks of one type on a host differ
   targetName = chk: t:
-    "${chk.name} ${t.host}"
+    "${chk.name}${lib.optionalString ((t.https or null) == true) "S"} ${t.host}"
     + lib.optionalString ((t.port or null) != null) ":${toString t.port}"
-    + lib.optionalString ((t.url or null) != null) (if lib.hasPrefix "/" t.url then t.url else "/${t.url}");
+    + lib.optionalString ((t.url or null) != null) (if lib.hasPrefix "/" t.url then t.url else "/${t.url}")
+    + lib.optionalString ((t.redirectTo or null) != null) " redirect";
 
   activeRule = chk: t:
     let

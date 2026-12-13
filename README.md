@@ -46,7 +46,8 @@ The configuration, e.g. in `configuration.nix`:
         { host = "example.org"; warningDays = 21; }
       ];
       check_http = [
-        { host = "nixcloud.io"; url = "/main/en"; contains = "individual"; }
+        { host = "nixcloud.io"; https = true; url = "/main/en"; contains = "individual"; }
+        { host = "nixcloud.io"; redirectTo = "https://nixcloud.io/"; }  # port 80 redirects to https
         { name = "kotalla.de"; host = "kotalla.de"; contains = "Aktuelles"; ipv6 = false; }
       ];
     };
@@ -136,12 +137,19 @@ Parameters left unset use the server's defaults.
 
 | option | IPv4/IPv6 | parameters |
 |---|---|---|
-| `check_http` | yes | `port`, `url`, `contains` |
+| `check_http` | yes | `https`, `port`, `url`, `contains`, `redirectTo` |
 | `check_ssl_cert` | | `port`, `warningDays`, `timeout` |
 | `check_ssh` | yes | `port`, `remoteVersion`, `timeout` |
 | `check_ping` | yes | `warning`, `critical` (`"<rta ms>,<loss>%"`), `timeout` |
 | `check_smtp` | yes | `port`, `certificate` (minimum days), `starttls`, `timeout` |
 | `check_dns` | | `server`, `expectedAddress`, `expectAuthority`, `timeout` |
+
+`check_http` follows redirects, also from http to https, and wants a status below 400 at the end.
+`https = true` connects with TLS, on port 443 unless `port` is set; the certificate is not verified,
+`check_ssl_cert` watches its expiry. `redirectTo = "https://example.org/"` checks the redirect itself
+instead: the answer must be a 301, 302, 303, 307 or 308 whose `Location` starts with that URL (the
+header name is matched case-sensitively). It cannot be combined with `contains`, and its default
+name ends in " redirect", e.g. "HTTP example.org redirect"; with `https` the name starts with "HTTPS".
 
 The server validates the parameters (see `checks/` in obserkat) and answers with an error such as
 `HTTP (IPv4): http: port must be an integer in 1..65535`; `journalctl -u nixcloud-monitoring-register`

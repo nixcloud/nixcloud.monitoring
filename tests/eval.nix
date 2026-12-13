@@ -24,6 +24,8 @@ let
         { host = "example.org"; contains = "hello"; tags = [ "web" ]; }
         { host = "example.org"; url = "shop"; ipv6 = false; }
         { name = "API"; label = "the API"; host = "api.example.org"; port = 8443; ipv6 = false; }
+        { host = "example.org"; https = true; ipv4 = false; }
+        { host = "example.org"; redirectTo = "https://example.org/"; ipv6 = false; }
       ];
       targets.active.check_ssl_cert = [ { host = "example.org"; warningDays = 21; } ];
       targets.passive = {
@@ -43,6 +45,10 @@ let
       check = http { host = "example.org"; url = "shop"; ipv = 4; }; }
     { kind = "active"; name = "API"; label = "the API"; tags = [ ];
       check = http { host = "api.example.org"; port = 8443; ipv = 4; }; }
+    { kind = "active"; name = "HTTPS example.org"; label = "HTTPS example.org"; tags = [ ];
+      check = http { host = "example.org"; https = true; ipv = 6; }; }
+    { kind = "active"; name = "HTTP example.org redirect"; label = "HTTP example.org redirect"; tags = [ ];
+      check = http { host = "example.org"; redirectTo = "https://example.org/"; ipv = 4; }; }
     { kind = "active"; name = "SSL example.org"; label = "SSL example.org"; tags = [ ];
       check = { type = "ssl_cert"; version = 2; params = { host = "example.org"; warningDays = 21; }; }; }
     { kind = "passive"; name = "backup"; label = "nightly backup"; tags = [ ]; timeout_minutes = 1560; }
