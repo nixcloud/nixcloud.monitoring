@@ -71,6 +71,23 @@ The configuration, e.g. in `configuration.nix`:
 }
 ```
 
+### The API key
+
+Log in at [https://status.nixcloud.io](https://status.nixcloud.io) with your nixcloud account. Your section is
+`https://status.nixcloud.io/<your handle>`; create a key there under *hosts and keys* (one per host is a good
+idea, so you can revoke them one by one) and put it on the host, outside the nix store:
+
+```sh
+install -m 600 /dev/null /run/secrets/monitoring-api-key   # or with agenix, sops-nix, …
+printf %s 'obk_…' > /run/secrets/monitoring-api-key
+```
+
+**The key decides where the rules show up:** everything a host registers with your key appears in your
+section, and only you (and the administrators) see it. Your section has quotas: 10 hosts, 50 active and
+100 passive rules by default; a registration beyond them is refused with a message in
+`journalctl -u nixcloud-monitoring-register`. A revoked key stops registrations and results at once; the host's
+rules stay until they expire (2 days) or you remove them on the status page.
+
 ## How rules are registered and maintained
 
 Rules are not pushed one by one. The module renders the complete rule set of the host into one JSON
