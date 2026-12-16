@@ -3,7 +3,7 @@
 ![nixcloud.monitoring](logo/nixcloud.monitoring.png)
 
 A NixOS module that registers this host's monitoring rules with
-[https://status.nixcloud.io](https://status.nixcloud.io)
+[https://monitoring.nixcloud.io](https://monitoring.nixcloud.io)
 and pushes results of passive checks. The status page shows them live.
 
 * **active** checks run on the server against your host: HTTP, TLS certificates, SSH, ping,
@@ -37,7 +37,7 @@ The configuration, e.g. in `configuration.nix`:
 {
   nixcloud.monitoring = {
     enable = true;
-    # apiHost = "https://status.nixcloud.io";       # the default
+    # apiHost = "https://monitoring.nixcloud.io";       # the default
     apiKeyFile = "/var/lib/secrets/monitoring-api-key"; # read at runtime, never copied to the nix store
     # hostName = config.networking.fqdnOrHostName;   # the default
 
@@ -73,8 +73,8 @@ The configuration, e.g. in `configuration.nix`:
 
 ### The API key
 
-Log in at [https://status.nixcloud.io](https://status.nixcloud.io) with your nixcloud account. Your section is
-`https://status.nixcloud.io/<your handle>`; create a key in *Preferences*, in the menu behind your avatar (one per
+Log in at [https://monitoring.nixcloud.io](https://monitoring.nixcloud.io) with your nixcloud account. Your section is
+`https://monitoring.nixcloud.io/<your handle>`; create a key in *Preferences*, in the menu behind your avatar (one per
 host is a good idea, so you can revoke them one by one), and put it on the host, outside the nix store:
 
 ```sh
@@ -145,7 +145,7 @@ turns *stale* after a day and disappears with all its rules after two days. To r
   single rule. The same with curl:
 
       curl -X DELETE -H "Authorization: ApiKey $(cat /var/lib/secrets/monitoring-api-key)" \
-        https://status.nixcloud.io/api/v1/hosts/<host>
+        https://monitoring.nixcloud.io/api/v1/hosts/<host>
 
 Setting `nixcloud.monitoring.enable = false` does not deregister the host; its rules expire after two
 days. A removed host that still runs registers again with its next refresh, boot or switch.

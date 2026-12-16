@@ -262,7 +262,7 @@ in
     enable = mkEnableOption "registering monitoring rules with an obserkat server";
     apiHost = mkOption {
       type = types.str;
-      default = "https://status.nixcloud.io";
+      default = "https://monitoring.nixcloud.io";
       description = "URL of the obserkat server.";
     };
     apiKeyFile = mkOption {

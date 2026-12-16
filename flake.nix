@@ -1,5 +1,5 @@
 {
-  description = "nixcloud.monitoring: register monitoring rules with status.nixcloud.io";
+  description = "nixcloud.monitoring: register monitoring rules with monitoring.nixcloud.io";
 
   # nixpkgs is only used by the checks; the module uses the pkgs of the system it is imported into
   # (inputs.nixcloud-monitoring.inputs.nixpkgs.follows = "nixpkgs")
