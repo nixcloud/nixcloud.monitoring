@@ -267,7 +267,7 @@ in
     };
     apiKeyFile = mkOption {
       type = types.path;
-      example = "/run/secrets/nixcloud-monitoring-api-key";
+      example = "/var/lib/secrets/nixcloud-monitoring-api-key";
       description = "File with the API key; it is read at runtime and never copied to the nix store.";
     };
     rules = mkOption {

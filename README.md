@@ -38,7 +38,7 @@ The configuration, e.g. in `configuration.nix`:
   nixcloud.monitoring = {
     enable = true;
     # apiHost = "https://status.nixcloud.io";       # the default
-    apiKeyFile = "/run/secrets/monitoring-api-key"; # read at runtime, never copied to the nix store
+    apiKeyFile = "/var/lib/secrets/monitoring-api-key"; # read at runtime, never copied to the nix store
     # hostName = config.networking.fqdnOrHostName;   # the default
 
     targets.active = {
@@ -78,9 +78,13 @@ Log in at [https://status.nixcloud.io](https://status.nixcloud.io) with your nix
 host is a good idea, so you can revoke them one by one), and put it on the host, outside the nix store:
 
 ```sh
-install -m 600 /dev/null /run/secrets/monitoring-api-key   # or with agenix, sops-nix, …
-printf %s 'obk_private_…' > /run/secrets/monitoring-api-key
+install -d -m 700 /var/lib/secrets
+install -m 600 /dev/null /var/lib/secrets/monitoring-api-key
+printf %s 'obk_private_…' > /var/lib/secrets/monitoring-api-key
 ```
+
+Not below `/run`: it is a tmpfs, a file put there by hand is gone after the next reboot. With sops-nix or agenix,
+use the path they provide (e.g. `config.sops.secrets."monitoring-api-key".path`), they recreate it on every boot.
 
 **The key decides where the rules show up:** everything a host registers with your key appears in your
 section. Who sees it is chosen when you create the key: **private** (`obk_private_…`, the default) only you and
@@ -140,7 +144,7 @@ turns *stale* after a day and disappears with all its rules after two days. To r
   browser only), open one of the host's services and use *forget host*, or *remove rule* for a
   single rule. The same with curl:
 
-      curl -X DELETE -H "Authorization: ApiKey $(cat /run/secrets/monitoring-api-key)" \
+      curl -X DELETE -H "Authorization: ApiKey $(cat /var/lib/secrets/monitoring-api-key)" \
         https://status.nixcloud.io/api/v1/hosts/<host>
 
 Setting `nixcloud.monitoring.enable = false` does not deregister the host; its rules expire after two
