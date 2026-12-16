@@ -173,6 +173,54 @@ instead: the answer must be a 301, 302, 303, 307 or 308 whose `Location` starts 
 header name is matched case-sensitively). It cannot be combined with `contains`, and its default
 name ends in " redirect", e.g. "HTTP example.org redirect"; with `https` the name starts with "HTTPS".
 
+### Examples
+
+One of each, with the rule names they produce. All of them go into `nixcloud.monitoring.targets.active`.
+
+```nix
+# a page over https that must contain a word, and the redirect from http to https
+check_http = [
+  { host = "nixcloud.io"; https = true; url = "/main/en"; contains = "individual"; }
+  # → "HTTPS nixcloud.io/main/en (IPv4)", "HTTPS nixcloud.io/main/en (IPv6)"
+  { host = "nixcloud.io"; redirectTo = "https://nixcloud.io/"; ipv6 = false; }
+  # → "HTTP nixcloud.io redirect"
+];
+
+# WARNING 21 days before the certificate on port 443 expires
+check_ssl_cert = [
+  { host = "nixcloud.io"; warningDays = 21; }
+  # → "SSL nixcloud.io"
+];
+
+# an SSH server answers on port 2222
+check_ssh = [
+  { host = "example.org"; port = 2222; }
+  # → "SSH example.org:2222 (IPv4)", "SSH example.org:2222 (IPv6)"
+];
+
+# thresholds are "<round trip ms>,<packet loss>%"; defaults "10,2%" and "20,5%"
+check_ping = [
+  { host = "nixcloud.io"; warning = "100,20%"; critical = "500,60%"; }
+  # → "PING nixcloud.io (IPv4)", "PING nixcloud.io (IPv6)"
+];
+
+# the mail server on port 25 speaks STARTTLS, its certificate is valid for 14 more days
+check_smtp = [
+  { host = "mail.lastlog.de"; starttls = true; certificate = 14; ipv6 = false; }
+  # → "SMTP mail.lastlog.de"
+];
+
+# the name resolves to this address; and the authoritative name server answers for it
+check_dns = [
+  { host = "nixcloud.io"; expectedAddress = "138.199.157.102"; }
+  # → "DNS nixcloud.io"
+  { name = "DNS nixcloud.io @gandi"; host = "nixcloud.io"; server = "ns-127-a.gandi.net"; expectAuthority = true; }
+];
+```
+
+With only one of `ipv4`/`ipv6` left on, the name has no " (IPv4)"/" (IPv6)" suffix. `check_dns` has no IP
+version: it asks for any address, so `expectedAddress` with an IPv6 address checks the AAAA record.
+
 The server validates the parameters (see `checks/` in obserkat) and answers with an error such as
 `HTTP (IPv4): http: port must be an integer in 1..65535`; `journalctl -u nixcloud-monitoring-register`
 shows it.
@@ -186,6 +234,73 @@ A passive target has `label`, `tags`, `timeoutMinutes` (default 180) and optiona
 Results can also be pushed imperatively (as root, the command reads `apiKeyFile`):
 
     nixcloud-monitoring-result backup 0 "nightly backup finished" "size=12GB"
+
+### A complete example: failed systemd units
+
+CRITICAL as soon as a unit on the host has failed, with the names in the output:
+
+```nix
+{
+  nixcloud.monitoring.targets.passive.failed-units = {
+    label = "failed systemd units";
+    tags = [ "system" ];
+    interval = "5min";      # the script runs every 5 minutes
+    timeoutMinutes = 30;    # no result for 30 minutes (host down, network gone) → CRITICAL
+    script = ''
+      units=$(systemctl list-units --state=failed --no-legend --plain) || exit 3
+      if [ -z "$units" ]; then
+        echo "all units running|failed=0"
+        exit 0
+      fi
+      n=$(printf '%s\n' "$units" | wc -l)
+      names=$(printf '%s\n' "$units" | cut -d ' ' -f 1 | tr '\n' ' ')
+      echo "$n failed: ''${names% }|failed=$n"
+      exit 2
+    '';
+  };
+}
+```
+
+What happens with it:
+
+* The module registers a passive rule `failed-units` and adds `nixcloud-monitoring-passive-failed-units.timer`,
+  first 2 minutes after boot, then every `interval`.
+* The script runs as root. The exit code is the state: 0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN; any other code
+  becomes UNKNOWN with "exit code N:" in front of the output. Here `|| exit 3` turns a failing `systemctl` into
+  UNKNOWN instead of a false OK; its error message (stderr is captured too) becomes the output.
+* The first line of the output is `<output>|<perfdata>`: the status page shows "2 failed: a.service b.timer",
+  `failed=2` is the performance data. `;` and `|` in either part are replaced by `,` and `/`.
+* `''${names% }` is `${names% }` in the shell; in a Nix `''` string, `''${` keeps it from being Nix interpolation.
+* `PATH` has coreutils, findutils, grep, sed and systemd. Anything else goes in with its store path,
+  e.g. `${pkgs.zfs}/bin/zpool status -x` (then the module needs `{ pkgs, ... }:`).
+* If the host stops sending (switched off, network down, timer broken), the server turns the rule CRITICAL after
+  `timeoutMinutes`. Keep it a few times `interval`, so a single lost result doesn't alert.
+
+Try it by hand and see what was sent:
+
+    systemctl start nixcloud-monitoring-passive-failed-units
+    journalctl -u nixcloud-monitoring-passive-failed-units
+
+### Pushing from another service
+
+Without a `script`, any job can push the result itself, e.g. at the end of a backup:
+
+```nix
+{
+  nixcloud.monitoring.targets.passive.backup = { label = "nightly backup"; timeoutMinutes = 26 * 60; };
+  services.borgbackup.jobs.home.postHook = ''
+    if [ "$exitStatus" -eq 0 ]; then
+      /run/current-system/sw/bin/nixcloud-monitoring-result backup 0 "backup finished"
+    else
+      /run/current-system/sw/bin/nixcloud-monitoring-result backup 2 "backup failed with exit code $exitStatus"
+    fi
+  '';
+}
+```
+
+`timeoutMinutes = 26 * 60` alerts when a daily backup did not report for a day and two hours. The command is in
+the system profile, not in the PATH of other services, hence the full path; it must run as root (it reads
+`apiKeyFile`), which borgbackup jobs do by default.
 
 ## Development
 
