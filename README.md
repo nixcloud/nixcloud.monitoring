@@ -2,9 +2,14 @@
 
 ![nixcloud.monitoring](logo/nixcloud.monitoring.png)
 
-A NixOS module that registers this host's monitoring rules with
-[https://monitoring.nixcloud.io](https://monitoring.nixcloud.io)
-and pushes results of passive checks. The status page shows them live.
+**nixcloud.monitoring** lets you define health checks for your machines in pure Nix.
+
+Set what to monitor in your NixOS config, run `nixos-rebuild switch`, and get a [nagios](https://www.nagios.org/)-backed status page — no manual check configuration required.
+
+Under the hood, every host renders its complete rule set into one JSON document in the nix store and
+registers it with [monitoring.nixcloud.io](https://monitoring.nixcloud.io),
+which turns each rule into a nagios check.
+Passive checks run on the host itself and push their results to the server — [status.nixcloud.io](https://status.nixcloud.io) shows both live.
 
 * **active** checks run on the server against your host: HTTP, TLS certificates, SSH, ping,
   SMTP, DNS
