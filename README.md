@@ -81,7 +81,7 @@ The configuration, e.g. in `configuration.nix`:
       check_http = [
         { host = "nixcloud.io"; https = true; url = "/main/en"; contains = "individual"; }
         { host = "nixcloud.io"; redirectTo = "https://nixcloud.io/"; }  # port 80 redirects to https
-        { name = "kotalla.de"; host = "kotalla.de"; contains = "Aktuelles"; ipv6 = false; }
+        { name = "lastlog.de"; host = "lastlog.de"; contains = "lastlog"; ipv6 = false; }
       ];
     };
 
