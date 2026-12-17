@@ -11,6 +11,39 @@ and pushes results of passive checks. The status page shows them live.
 * **passive** checks run on your host and push their result; useful for backups or anything
   behind NAT or a firewall. The server turns a passive rule CRITICAL when no result arrived in time.
 
+```mermaid
+flowchart LR
+  subgraph host["your host, e.g. a web or mail server<br/>(NixOS + nixcloud.monitoring)"]
+    direction TB
+    cfg["targets.active / targets.passive<br/>in configuration.nix"]
+    script["passive script<br/>(timer, or nixcloud-monitoring-result)"]
+    svc["the services:<br/>HTTP, SMTP, SSH, DNS, …"]
+  end
+
+  subgraph server["monitoring.nixcloud.io<br/>(obserkat + nagios)"]
+    direction TB
+    rules[("rules and states")]
+    nagios["nagios"]
+  end
+
+  browser["web browser:<br/>your section on<br/>monitoring.nixcloud.io"]
+
+  cfg -- "1 · register: PUT rules<br/>(boot, switch, every 6 h)" --> rules
+  script -- "3 · passive: POST result" --> rules
+  svc <-- "2 · active: checked from outside" --> nagios
+  nagios -- "results" --> rules
+  rules -- "4 · websocket:<br/>every change, live" --> browser
+```
+
+1. **Register:** the host sends its complete rule set, at boot, on every `nixos-rebuild switch` and every 6 hours
+   (the latter also tells the server it is alive). There is nothing to configure on the server.
+2. **Active:** the server checks your host from the outside, like a visitor would: is the website up, does the
+   mail server answer, is the certificate still valid.
+3. **Passive:** the host checks itself and pushes the result: backups, disks, failed units, anything a visitor
+   cannot see. No result in time is an alert too.
+4. **Live:** the status page is connected by a websocket. Every new result, state change, added or removed rule
+   shows up the moment it happens; you never reload the page.
+
 ## Setup
 
 With flakes:
