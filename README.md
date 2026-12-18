@@ -4,11 +4,11 @@
 
 **nixcloud.monitoring** lets you define health checks for your machines in pure Nix.
 
-Set what to monitor in your NixOS config, run `nixos-rebuild switch`, and get a [nagios](https://www.nagios.org/)-backed status page — no manual check configuration required.
+Set what to monitor in your NixOS config, run `nixos-rebuild switch`, and get a live status page — no manual check configuration required.
 
 Under the hood, every host renders its complete rule set into one JSON document in the nix store and
 registers it with [monitoring.nixcloud.io](https://monitoring.nixcloud.io),
-which turns each rule into a nagios check.
+which runs the checks.
 Passive checks run on the host itself and push their results to the server — [status.nixcloud.io](https://status.nixcloud.io) shows both live.
 
 * **active** checks run on the server against your host: HTTP, TLS certificates, SSH, ping,
@@ -25,18 +25,18 @@ flowchart LR
     svc["the services:<br/>HTTP, SMTP, SSH, DNS, …"]
   end
 
-  subgraph server["monitoring.nixcloud.io<br/>(obserkat + nagios)"]
+  subgraph server["monitoring.nixcloud.io"]
     direction TB
     rules[("rules and states")]
-    nagios["nagios"]
+    checks["active checks"]
   end
 
   browser["web browser:<br/>your section on<br/>monitoring.nixcloud.io"]
 
-  cfg -- "1 · register: PUT rules<br/>(boot, switch, every 6 h)" --> rules
+  cfg -- "1 · register: PUT rules<br/>with your API key<br/>(boot, switch, every 6 h)" --> rules
   script -- "3 · passive: POST result" --> rules
-  svc <-- "2 · active: checked from outside" --> nagios
-  nagios -- "results" --> rules
+  svc <-- "2 · active: checked from outside" --> checks
+  checks -- "results" --> rules
   rules -- "4 · websocket:<br/>every change, live" --> browser
 ```
 
@@ -50,6 +50,10 @@ flowchart LR
    shows up the moment it happens; you never reload the page.
 
 ## Setup
+
+First, log in at [monitoring.nixcloud.io](https://monitoring.nixcloud.io) and create an API key in *Preferences*:
+**private** (only you see the host's checks) or **public** (everyone who opens your section does). The host needs this
+key to register; see [The API key](#the-api-key).
 
 With flakes:
 
@@ -136,8 +140,7 @@ and results at once; the host's rules stay until they expire (2 days) or you rem
 Rules are not pushed one by one. The module renders the complete rule set of the host into one JSON
 document in the nix store and `PUT`s it to `/api/v1/hosts/<hostName>/rules`. The server replaces
 everything it knows about that host with it: new rules are added, changed rules updated, rules
-missing from the document removed. Every active rule becomes a nagios check; nagios restarts when
-its configuration changed.
+missing from the document removed. Changes to active rules take effect on the server right away.
 
 Two units register the rule set:
 
@@ -259,7 +262,7 @@ check_dns = [
 With only one of `ipv4`/`ipv6` left on, the name has no " (IPv4)"/" (IPv6)" suffix. `check_dns` has no IP
 version: it asks for any address, so `expectedAddress` with an IPv6 address checks the AAAA record.
 
-The server validates the parameters (see `checks/` in obserkat) and answers with an error such as
+The server validates the parameters and answers with an error such as
 `HTTP (IPv4): http: port must be an integer in 1..65535`; `journalctl -u nixcloud-monitoring-register`
 shows it.
 
